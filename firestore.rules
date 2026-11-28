@@ -1,0 +1,377 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidJoinCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidEventId(eventId, seq) {
+      return eventId is string && eventId.size() >= 5 && eventId.size() <= 16 && eventId == ('evt_' + string(seq));
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
+    // -------------------------------------------------------------------------
+    function isValidParticipantList(listData, hostUid, playerXUid, playerOUid) {
+      return listData is list
+        && listData.size() >= 1
+        && listData.size() <= 2
+        && listData[0] is string
+        && listData[0].size() >= 1
+        && listData[0].size() <= 128
+        && listData[0] == hostUid
+        && (
+          listData.size() == 1
+          || (
+            listData[1] is string
+            && listData[1].size() >= 1
+            && listData[1].size() <= 128
+            && listData[1] != hostUid
+            && (listData[1] == playerXUid || listData[1] == playerOUid)
+          )
+        );
+    }
+
+    function isValidGame(data) {
+      return data.keys().hasAll([
+          'mode', 'aiDifficulty', 'joinCode', 'hostUid',
+          'playerXUid', 'playerXName', 'playerOUid', 'playerOName',
+          'participantUids', 'status', 'currentTurn', 'winner',
+          'nextSeq', 'activeTurnCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'mode', 'aiDifficulty', 'joinCode', 'hostUid',
+          'playerXUid', 'playerXName', 'playerOUid', 'playerOName',
+          'participantUids', 'status', 'currentTurn', 'winner',
+          'nextSeq', 'activeTurnCount', 'createdAt', 'updatedAt'
+        ])
+        && data.mode in ['ai', 'pvp']
+        && data.aiDifficulty in ['unbeatable', 'tactical', 'casual', 'none']
+        && data.joinCode is string
+        && data.joinCode.size() >= 4
+        && data.joinCode.size() <= 6
+        && data.joinCode.matches('^(NONE|[A-Z0-9]{6})$')
+        && isValidId(data.hostUid)
+        && isValidId(data.playerXUid)
+        && data.playerXName is string && data.playerXName.size() >= 1 && data.playerXName.size() <= 80
+        && isValidId(data.playerOUid)
+        && data.playerOName is string && data.playerOName.size() >= 1 && data.playerOName.size() <= 80
+        && isValidParticipantList(data.participantUids, data.hostUid, data.playerXUid, data.playerOUid)
+        && data.status in ['waiting', 'active', 'finished', 'archived']
+        && data.currentTurn in ['X', 'O']
+        && data.winner in ['NONE', 'X', 'O', 'DRAW']
+        && data.nextSeq is int && data.nextSeq >= 1 && data.nextSeq <= 1001
+        && data.activeTurnCount is int && data.activeTurnCount >= 0 && data.activeTurnCount <= 9
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (
+          (
+            data.mode == 'ai'
+            && data.aiDifficulty != 'none'
+            && data.joinCode == 'NONE'
+            && data.participantUids.size() == 1
+            && (
+              (data.playerXUid == data.hostUid && data.playerOUid == 'AI_BOT')
+              || (data.playerOUid == data.hostUid && data.playerXUid == 'AI_BOT')
+            )
+          )
+          || (
+            data.mode == 'pvp'
+            && data.aiDifficulty == 'none'
+            && data.joinCode.matches('^[A-Z0-9]{6}$')
+            && (data.playerXUid == data.hostUid || data.playerOUid == data.hostUid)
+          )
+        );
+    }
+
+    function isValidGameEvent(data) {
+      return data.keys().hasAll([
+          'seq', 'type', 'actorUid', 'actorName', 'actorType',
+          'symbol', 'cellIndex', 'targetTurn', 'participantUids', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'seq', 'type', 'actorUid', 'actorName', 'actorType',
+          'symbol', 'cellIndex', 'targetTurn', 'participantUids', 'createdAt'
+        ])
+        && data.seq is int && data.seq >= 1 && data.seq <= 1000
+        && data.type in ['MOVE', 'ROLLBACK']
+        && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.actorType in ['human', 'ai']
+        && data.symbol in ['X', 'O']
+        && data.cellIndex is int && data.cellIndex >= -1 && data.cellIndex <= 8
+        && data.targetTurn is int && data.targetTurn >= -1 && data.targetTurn <= 9
+        && data.participantUids is list
+        && data.participantUids.size() >= 1
+        && data.participantUids.size() <= 2
+        && data.participantUids[0] is string
+        && data.participantUids[0].size() <= 128
+        && data.createdAt is timestamp
+        && (
+          (data.type == 'MOVE' && data.cellIndex >= 0 && data.cellIndex <= 8 && data.targetTurn == -1)
+          || (data.type == 'ROLLBACK' && data.cellIndex == -1 && data.targetTurn >= 0 && data.targetTurn <= 9)
+        );
+    }
+
+    function isValidGameCodeDoc(data) {
+      return data.keys().hasAll(['gameId', 'hostUid', 'createdAt'])
+        && data.keys().hasOnly(['gameId', 'hostUid', 'createdAt'])
+        && isValidId(data.gameId)
+        && isValidId(data.hostUid)
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /games/{gameId}
+    // -------------------------------------------------------------------------
+    match /games/{gameId} {
+
+      function isParticipant() {
+        return request.auth.uid in existing().participantUids;
+      }
+
+      function isJoinPvpAction() {
+        return existing().mode == 'pvp'
+          && existing().status == 'waiting'
+          && existing().participantUids.size() == 1
+          && !(request.auth.uid in existing().participantUids)
+          && incoming().status == 'active'
+          && incoming().participantUids.size() == 2
+          && incoming().participantUids[0] == existing().hostUid
+          && incoming().participantUids[1] == request.auth.uid
+          && incoming().nextSeq == existing().nextSeq
+          && incoming().activeTurnCount == existing().activeTurnCount
+          && incoming().currentTurn == existing().currentTurn
+          && incoming().winner == existing().winner
+          && (
+            (
+              existing().playerXUid == 'WAITING'
+              && incoming().playerXUid == request.auth.uid
+              && incoming().playerOUid == existing().playerOUid
+              && incoming().playerOName == existing().playerOName
+              && incoming().diff(existing()).affectedKeys().hasOnly(['playerXUid', 'playerXName', 'participantUids', 'status', 'updatedAt'])
+            )
+            || (
+              existing().playerOUid == 'WAITING'
+              && incoming().playerOUid == request.auth.uid
+              && incoming().playerXUid == existing().playerXUid
+              && incoming().playerXName == existing().playerXName
+              && incoming().diff(existing()).affectedKeys().hasOnly(['playerOUid', 'playerOName', 'participantUids', 'status', 'updatedAt'])
+            )
+          );
+      }
+
+      function isMoveAction() {
+        let nextEvtPath = /databases/$(database)/documents/games/$(gameId)/events/$('evt_' + string(existing().nextSeq));
+        return isParticipant()
+          && existing().status == 'active'
+          && (
+            existing().mode == 'ai'
+            || (existing().currentTurn == 'X' && existing().playerXUid == request.auth.uid)
+            || (existing().currentTurn == 'O' && existing().playerOUid == request.auth.uid)
+          )
+          && incoming().playerXUid == existing().playerXUid
+          && incoming().playerXName == existing().playerXName
+          && incoming().playerOUid == existing().playerOUid
+          && incoming().playerOName == existing().playerOName
+          && incoming().participantUids == existing().participantUids
+          && incoming().nextSeq == existing().nextSeq + 1
+          && incoming().activeTurnCount == existing().activeTurnCount + 1
+          && (
+            (incoming().activeTurnCount % 2 == 0 && incoming().currentTurn == 'X')
+            || (incoming().activeTurnCount % 2 == 1 && incoming().currentTurn == 'O')
+          )
+          && incoming().status in ['active', 'finished']
+          && (
+            (incoming().status == 'active' && incoming().winner == 'NONE' && incoming().currentTurn != existing().currentTurn)
+            || (incoming().status == 'finished' && incoming().winner in ['X', 'O', 'DRAW'])
+          )
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentTurn', 'winner', 'nextSeq', 'activeTurnCount', 'updatedAt'])
+          && existsAfter(nextEvtPath)
+          && getAfter(nextEvtPath).data.type == 'MOVE';
+      }
+
+      function isRollbackAction() {
+        let nextEvtPath = /databases/$(database)/documents/games/$(gameId)/events/$('evt_' + string(existing().nextSeq));
+        return isParticipant()
+          && existing().status in ['active', 'finished']
+          && incoming().playerXUid == existing().playerXUid
+          && incoming().playerXName == existing().playerXName
+          && incoming().playerOUid == existing().playerOUid
+          && incoming().playerOName == existing().playerOName
+          && incoming().participantUids == existing().participantUids
+          && incoming().status == 'active'
+          && incoming().winner == 'NONE'
+          && incoming().nextSeq == existing().nextSeq + 1
+          && incoming().activeTurnCount < existing().activeTurnCount
+          && (
+            (incoming().activeTurnCount % 2 == 0 && incoming().currentTurn == 'X')
+            || (incoming().activeTurnCount % 2 == 1 && incoming().currentTurn == 'O')
+          )
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentTurn', 'winner', 'nextSeq', 'activeTurnCount', 'updatedAt'])
+          && existsAfter(nextEvtPath)
+          && getAfter(nextEvtPath).data.type == 'ROLLBACK'
+          && getAfter(nextEvtPath).data.targetTurn == incoming().activeTurnCount;
+      }
+
+      function isArchiveAction() {
+        return isParticipant()
+          && existing().status in ['waiting', 'active', 'finished']
+          && incoming().status == 'archived'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      }
+
+      allow get: if isSignedIn() && isValidId(gameId) && (
+        request.auth.uid in resource.data.participantUids
+        || (resource.data.mode == 'pvp' && resource.data.status == 'waiting' && resource.data.participantUids.size() == 1)
+      );
+
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+
+      allow create: if isVerifiedUser()
+        && isValidId(gameId)
+        && isValidGame(incoming())
+        && incoming().hostUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().nextSeq == 1
+        && incoming().activeTurnCount == 0
+        && incoming().currentTurn == 'X'
+        && incoming().winner == 'NONE'
+        && (
+          (incoming().mode == 'ai' && incoming().status == 'active')
+          || (
+            incoming().mode == 'pvp'
+            && incoming().status == 'waiting'
+            && incoming().participantUids.size() == 1
+            && existsAfter(/databases/$(database)/documents/gameCodes/$(incoming().joinCode))
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(gameId)
+        && isValidGame(incoming())
+        && existing().status != 'archived'
+        && incoming().mode == existing().mode
+        && incoming().aiDifficulty == existing().aiDifficulty
+        && incoming().joinCode == existing().joinCode
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isJoinPvpAction() || isMoveAction() || isRollbackAction() || isArchiveAction());
+
+      allow delete: if false;
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /games/{gameId}/events/{eventId}
+      // -----------------------------------------------------------------------
+      match /events/{eventId} {
+        allow get: if isSignedIn()
+          && isValidId(gameId)
+          && isValidId(eventId)
+          && request.auth.uid in resource.data.participantUids;
+
+        allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
+
+        allow create: if isVerifiedUser()
+          && isValidId(gameId)
+          && isValidId(eventId)
+          && isValidGameEvent(incoming())
+          && isValidEventId(eventId, incoming().seq)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/games/$(gameId))
+          && request.auth.uid in get(/databases/$(database)/documents/games/$(gameId)).data.participantUids
+          && get(/databases/$(database)/documents/games/$(gameId)).data.status in ['active', 'finished']
+          && incoming().participantUids == get(/databases/$(database)/documents/games/$(gameId)).data.participantUids
+          && incoming().seq == get(/databases/$(database)/documents/games/$(gameId)).data.nextSeq
+          && getAfter(/databases/$(database)/documents/games/$(gameId)).data.nextSeq == incoming().seq + 1
+          && (
+            (
+              incoming().type == 'MOVE'
+              && get(/databases/$(database)/documents/games/$(gameId)).data.status == 'active'
+              && incoming().symbol == get(/databases/$(database)/documents/games/$(gameId)).data.currentTurn
+              && (
+                (
+                  incoming().actorType == 'human'
+                  && incoming().actorUid == request.auth.uid
+                  && (
+                    (incoming().symbol == 'X' && get(/databases/$(database)/documents/games/$(gameId)).data.playerXUid == request.auth.uid)
+                    || (incoming().symbol == 'O' && get(/databases/$(database)/documents/games/$(gameId)).data.playerOUid == request.auth.uid)
+                  )
+                )
+                || (
+                  incoming().actorType == 'ai'
+                  && get(/databases/$(database)/documents/games/$(gameId)).data.mode == 'ai'
+                  && incoming().actorUid == 'AI_BOT'
+                  && (
+                    (incoming().symbol == 'X' && get(/databases/$(database)/documents/games/$(gameId)).data.playerXUid == 'AI_BOT')
+                    || (incoming().symbol == 'O' && get(/databases/$(database)/documents/games/$(gameId)).data.playerOUid == 'AI_BOT')
+                  )
+                )
+              )
+            )
+            || (
+              incoming().type == 'ROLLBACK'
+              && incoming().actorType == 'human'
+              && incoming().actorUid == request.auth.uid
+              && incoming().targetTurn < get(/databases/$(database)/documents/games/$(gameId)).data.activeTurnCount
+            )
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /gameCodes/{code}
+    // -------------------------------------------------------------------------
+    match /gameCodes/{code} {
+      allow get: if isSignedIn() && isValidJoinCode(code);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidJoinCode(code)
+        && isValidGameCodeDoc(incoming())
+        && incoming().hostUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/games/$(incoming().gameId))
+        && getAfter(/databases/$(database)/documents/games/$(incoming().gameId)).data.joinCode == code
+        && getAfter(/databases/$(database)/documents/games/$(incoming().gameId)).data.hostUid == request.auth.uid;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidJoinCode(code)
+        && existing().hostUid == request.auth.uid;
+    }
+  }
+}

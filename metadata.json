@@ -1,0 +1,6 @@
+{
+  "name": "Gridline — Event-Sourced Tic-Tac-Toe",
+  "description": "Turn-based multiplayer and Minimax AI Tic-Tac-Toe powered by Firebase Google Sign-In and Firestore event sourcing with turn-by-turn rollback.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

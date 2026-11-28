@@ -1,0 +1,103 @@
+/**
+ * Payload-First Security Rule Verification Suite (Specification Tests)
+ * Verifies the "Dirty Dozen" attack payloads against the Firestore rules invariants.
+ */
+
+export const DIRTY_DOZEN_PAYLOADS = [
+  {
+    name: '01. Shadow Field Injection on Game Create',
+    operation: 'create',
+    path: '/games/game_shadow_1',
+    auth: { uid: 'user_a', token: { email_verified: true } },
+    payload: { mode: 'ai', isAdmin: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '02. Unverified Email Token Write',
+    operation: 'create',
+    path: '/games/game_unverified',
+    auth: { uid: 'user_a', token: { email_verified: false } },
+    payload: { mode: 'ai', hostUid: 'user_a' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '03. Host UID Spoofing',
+    operation: 'create',
+    path: '/games/game_spoof',
+    auth: { uid: 'attacker', token: { email_verified: true } },
+    payload: { mode: 'ai', hostUid: 'victim_uid' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '04. Forged Client Timestamp',
+    operation: 'create',
+    path: '/games/game_time',
+    auth: { uid: 'user_a', token: { email_verified: true } },
+    payload: { createdAt: '2020-01-01T00:00:00Z' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '05. Orphaned Event Without Parent Batch Update',
+    operation: 'create',
+    path: '/games/game_1/events/evt_1',
+    auth: { uid: 'user_a', token: { email_verified: true } },
+    payload: { seq: 1, type: 'MOVE', cellIndex: 4 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '06. Parent Move Update Without Event Document',
+    operation: 'update',
+    path: '/games/game_1',
+    auth: { uid: 'user_a', token: { email_verified: true } },
+    payload: { nextSeq: 2, activeTurnCount: 1, currentTurn: 'O' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '07. Event History Mutation / Deletion',
+    operation: 'update',
+    path: '/games/game_1/events/evt_1',
+    auth: { uid: 'user_a', token: { email_verified: true } },
+    payload: { cellIndex: 8 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '08. Out-of-Turn Move in PvP',
+    operation: 'create',
+    path: '/games/pvp_1/events/evt_1',
+    auth: { uid: 'player_o', token: { email_verified: true } },
+    payload: { seq: 1, type: 'MOVE', symbol: 'O', cellIndex: 0 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '09. Move Attempt on Finished Match',
+    operation: 'update',
+    path: '/games/finished_1',
+    auth: { uid: 'user_a', token: { email_verified: true } },
+    payload: { nextSeq: 6, activeTurnCount: 6 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '10. Mutation on Archived Match',
+    operation: 'update',
+    path: '/games/archived_1',
+    auth: { uid: 'user_a', token: { email_verified: true } },
+    payload: { status: 'active' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '11. GameCodes Collection Scraping (list)',
+    operation: 'list',
+    path: '/gameCodes',
+    auth: { uid: 'user_a', token: { email_verified: true } },
+    payload: null,
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '12. Oversized Document ID / Resource Poisoning',
+    operation: 'create',
+    path: `/games/${'a'.repeat(200)}`,
+    auth: { uid: 'user_a', token: { email_verified: true } },
+    payload: { mode: 'ai', playerXName: 'x'.repeat(200) },
+    expected: 'PERMISSION_DENIED',
+  },
+] as const;

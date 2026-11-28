@@ -1,0 +1,225 @@
+{
+  "entities": {
+    "Game": {
+      "title": "Game",
+      "description": "A Tic-Tac-Toe match document containing participant identities, mode, join code, and projected summary state.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["ai", "pvp"],
+          "description": "Whether the match is against the Minimax AI or another human player."
+        },
+        "aiDifficulty": {
+          "type": "string",
+          "enum": ["unbeatable", "tactical", "casual", "none"],
+          "description": "AI algorithm difficulty level, or none for PvP matches."
+        },
+        "joinCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 6,
+          "pattern": "^(NONE|[A-Z0-9]{6})$",
+          "description": "Short 6-character share code for PvP matches, or NONE for AI matches."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who created the match."
+        },
+        "playerXUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of player X, AI_BOT, or WAITING."
+        },
+        "playerXName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name for player X."
+        },
+        "playerOUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of player O, AI_BOT, or WAITING."
+        },
+        "playerOName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name for player O."
+        },
+        "participantUids": {
+          "type": "array",
+          "description": "Bounded list of 1 to 2 human participant UIDs for secure match queries."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "active", "finished", "archived"],
+          "description": "Lifecycle status of the match."
+        },
+        "currentTurn": {
+          "type": "string",
+          "enum": ["X", "O"],
+          "description": "Symbol of the player whose turn is next."
+        },
+        "winner": {
+          "type": "string",
+          "enum": ["NONE", "X", "O", "DRAW"],
+          "description": "Outcome of the match."
+        },
+        "nextSeq": {
+          "type": "integer",
+          "description": "Next monotonic sequence number for the events subcollection."
+        },
+        "activeTurnCount": {
+          "type": "integer",
+          "description": "Number of active moves currently on the reconstructed board (0 to 9)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the match was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "mode",
+        "aiDifficulty",
+        "joinCode",
+        "hostUid",
+        "playerXUid",
+        "playerXName",
+        "playerOUid",
+        "playerOName",
+        "participantUids",
+        "status",
+        "currentTurn",
+        "winner",
+        "nextSeq",
+        "activeTurnCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GameEvent": {
+      "title": "GameEvent",
+      "description": "An immutable event-sourced turn or rollback action stored under a game's events subcollection.",
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "description": "Monotonic sequence number starting at 1."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["MOVE", "ROLLBACK"],
+          "description": "Event type."
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the player or AI_BOT that produced the event."
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the actor."
+        },
+        "actorType": {
+          "type": "string",
+          "enum": ["human", "ai"],
+          "description": "Whether the event was produced by a human user or the Minimax AI."
+        },
+        "symbol": {
+          "type": "string",
+          "enum": ["X", "O"],
+          "description": "Player symbol associated with the move or rollback."
+        },
+        "cellIndex": {
+          "type": "integer",
+          "description": "Board cell index 0-8 for MOVE events, or -1 for ROLLBACK events."
+        },
+        "targetTurn": {
+          "type": "integer",
+          "description": "Target turn index 0-9 for ROLLBACK events, or -1 for MOVE events."
+        },
+        "participantUids": {
+          "type": "array",
+          "description": "Denormalized bounded list of 1 to 2 match participant UIDs copied from parent game."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the event was appended."
+        }
+      },
+      "required": [
+        "seq",
+        "type",
+        "actorUid",
+        "actorName",
+        "actorType",
+        "symbol",
+        "cellIndex",
+        "targetTurn",
+        "participantUids",
+        "createdAt"
+      ]
+    },
+    "GameCode": {
+      "title": "GameCode",
+      "description": "Lookup document mapping a 6-character join code to a PvP gameId.",
+      "type": "object",
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Target game document ID."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the match host."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the code was registered."
+        }
+      },
+      "required": ["gameId", "hostUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/games/{gameId}": {
+      "schema": { "$ref": "#/entities/Game" },
+      "description": "Top-level Tic-Tac-Toe matches."
+    },
+    "/games/{gameId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/GameEvent" },
+      "description": "Append-only event log of moves and rollbacks for reconstructing game state."
+    },
+    "/gameCodes/{code}": {
+      "schema": { "$ref": "#/entities/GameCode" },
+      "description": "Direct point-lookup index for 6-character multiplayer join codes."
+    }
+  }
+}
